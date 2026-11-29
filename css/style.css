@@ -117,6 +117,9 @@ dialog h2 { margin-bottom:14px; }
 .meeting-history-card .meeting-history-content { min-width:0; }
 .meeting-history-card .meeting-history-type { color:var(--warn); }
 .meeting-history-edit-form { min-height:0; overflow-y:auto; padding-right:3px; align-content:start; }
+.meeting-history-repair-records { display:grid; gap:7px; }
+.meeting-history-repair-record { padding:9px; border:1px solid var(--line); border-radius:7px; background:#111925; }
+.meeting-history-repair-record > b { display:block; margin-bottom:6px; }
 .meeting-history-card .detail { line-height:1.55; }
 #meetingDialog .meeting-details { overflow-y:auto; padding-right:3px; }
 #meetingDialog .meeting-details > .formgrid { align-content:start; }

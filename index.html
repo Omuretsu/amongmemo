@@ -54,9 +54,11 @@
       <p id="meetingHistoryEditSummary" class="shortcuts"></p>
     </div>
     <div class="formgrid meeting-history-edit-form">
+      <label><span id="meetingHistoryReporterLabel">ボタン押下者</span><select id="meetingHistoryReporter"></select></label>
       <label class="full">視認情報<input id="meetingHistoryWitness" placeholder="視認情報"></label>
       <label class="full">会議メモ<input id="meetingHistoryNote" placeholder="発言・推理・重要情報"></label>
       <label>投票・結果<input id="meetingHistoryResult" placeholder="投票結果やスキップ"></label>
+      <div class="full"><label>妨害修理者</label><div id="meetingHistoryRepairRecords" class="meeting-history-repair-records"></div></div>
       <div class="full"><label>キル不可能者（この死亡への白根拠）</label><div id="meetingHistoryAlibiPeople" class="checklist"></div></div>
       <label class="full">不可能の理由・補足<textarea id="meetingHistoryAlibiReason" placeholder="白根拠の理由"></textarea></label>
     </div>
