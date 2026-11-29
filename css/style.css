@@ -105,9 +105,19 @@ dialog h2 { margin-bottom:14px; }
 #meetingDialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; }
 #meetingDialog .meeting-heading { margin-bottom:26px; }
 #meetingDialog .meeting-heading h2 { margin:0; }
+#meetingDialog .meeting-history-button { margin-left:auto; }
 #meetingDialog .meeting-type { padding:5px 10px; border-radius:999px; color:#302400; background:var(--warn); font-weight:800; }
 #meetingDialog .meeting-step { min-height:0; }
 #meetingDialog .meeting-choice-step { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; align-content:start; }
+#meetingDialog .meeting-history-step { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; }
+#meetingDialog .meeting-history-edit-step { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; }
+.meeting-history-list { display:grid; gap:9px; min-height:0; overflow-y:auto; padding-right:3px; }
+.meeting-history-card { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:start; padding:11px; }
+.meeting-history-card h4 { display:flex; align-items:center; gap:8px; margin:0 0 7px; }
+.meeting-history-card .meeting-history-content { min-width:0; }
+.meeting-history-card .meeting-history-type { color:var(--warn); }
+.meeting-history-edit-form { min-height:0; overflow-y:auto; padding-right:3px; align-content:start; }
+.meeting-history-card .detail { line-height:1.55; }
 #meetingDialog .meeting-details { overflow-y:auto; padding-right:3px; }
 #meetingDialog .meeting-details > .formgrid { align-content:start; }
 #meetingDialog .formgrid input, #meetingDialog .formgrid select { width:100%; }
