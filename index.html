@@ -39,7 +39,46 @@
 <dialog id="endGameDialog"><h2>ゲームを終了</h2><p>現在のゲームを保存した後、今日のゲームを続けますか？</p><p class="shortcuts">続ける場合は、終了した人と新しく参加する人を次の画面で変更できます。</p><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="secondary closeDialog">キャンセル</button><button class="secondary" id="saveAndContinue">保存して次のゲーム</button><button class="danger" id="saveAndEnd">保存して終了</button></div></dialog>
 <dialog id="saboDialog"><h2>妨害修理を記録</h2><div class="formgrid"><label>妨害<select id="saboType"><option>停電</option><option>コミュニケーション</option><option>リアクター</option><option>ドア</option><option>その他</option></select></label><label>修理者<select id="saboFixer"></select></label><label>場所<input id="saboPlace" placeholder="例：通信室"></label><label>補足<input id="saboNote" placeholder="任意"></label></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="secondary closeDialog">キャンセル</button><button id="saveSabo">記録</button></div></dialog>
 <dialog id="meetingDialog">
-  <div class="row meeting-heading"><span id="meetingTypeLabel" class="meeting-type">ボタン</span><h2>会議を記録</h2></div>
+  <div class="row meeting-heading"><span id="meetingTypeLabel" class="meeting-type">ボタン</span><h2>会議を記録</h2><button type="button" id="showMeetingHistory" class="secondary small meeting-history-button">過去の会議（0）</button></div>
+  <div id="meetingHistoryStep" class="meeting-step meeting-history-step hidden">
+    <div>
+      <h3>過去の会議記録</h3>
+      <p class="shortcuts">現在のゲームで保存済みの会議を、新しい順に表示します。閲覧前の入力内容は保持されます。</p>
+    </div>
+    <div id="meetingHistoryList" class="meeting-history-list"></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" id="closeMeetingHistory" class="secondary">入力へ戻る</button></div>
+  </div>
+  <div id="meetingHistoryEditStep" class="meeting-step meeting-history-edit-step hidden">
+    <div>
+      <h3 id="meetingHistoryEditTitle">過去の会議を編集</h3>
+      <p id="meetingHistoryEditSummary" class="shortcuts"></p>
+    </div>
+    <div class="formgrid meeting-history-edit-form">
+      <div class="full meeting-history-selection"><div><span id="meetingHistoryReporterLabel">ボタン押下者</span><strong id="meetingHistoryReporterValue">未選択</strong></div><button type="button" id="changeMeetingHistoryReporter" class="secondary small">変更</button></div>
+      <label class="full">視認情報<input id="meetingHistoryWitness" placeholder="視認情報"></label>
+      <label class="full">会議メモ<input id="meetingHistoryNote" placeholder="発言・推理・重要情報"></label>
+      <label>投票・結果<input id="meetingHistoryResult" placeholder="投票結果やスキップ"></label>
+      <div class="full"><label>妨害修理者</label><div id="meetingHistoryRepairRecords" class="meeting-history-repair-records"></div></div>
+      <div class="full"><label>キル不可能者（この死亡への白根拠）</label><div id="meetingHistoryAlibiPeople" class="checklist"></div></div>
+      <label class="full">不可能の理由・補足<textarea id="meetingHistoryAlibiReason" placeholder="白根拠の理由"></textarea></label>
+    </div>
+    <div class="row" style="justify-content:flex-end"><button type="button" id="cancelMeetingHistoryEdit" class="secondary">履歴へ戻る</button><button type="button" id="saveMeetingHistoryEdit">変更を保存</button></div>
+  </div>
+  <div id="meetingHistoryReporterStep" class="meeting-step meeting-choice-step hidden">
+    <h3 id="meetingHistoryReporterTitle">起票者を変更</h3>
+    <p class="shortcuts">参加者を押すか、表示されている番号キーで選択してください。選択すると編集画面へ戻ります。</p>
+    <div id="meetingHistoryReporterList" class="meeting-person-list"></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" id="cancelMeetingHistoryReporter" class="secondary">編集画面へ戻る</button></div>
+  </div>
+  <div id="meetingHistoryRepairerStep" class="meeting-step meeting-choice-step hidden">
+    <h3 id="meetingHistoryRepairerTitle">妨害の修理者を変更</h3>
+    <p id="meetingHistoryRepairerHelp" class="shortcuts">参加者を押すか、表示されている番号キーで複数選択し、⌘Enterで確定してください。</p>
+    <div id="meetingHistoryRepairerList" class="meeting-person-list"></div>
+    <div class="row between meeting-victim-actions">
+      <span id="meetingHistoryRepairerCount">0名を選択中</span>
+      <div class="row"><button type="button" id="cancelMeetingHistoryRepairers" class="secondary">編集画面へ戻る</button><button type="button" id="confirmMeetingHistoryRepairers">修理者を確定（⌘Enter）</button></div>
+    </div>
+  </div>
   <div id="meetingReporterStep" class="meeting-step meeting-choice-step">
     <h3>起票者を選択</h3>
     <p class="shortcuts">参加者を押すか、表示されているキーで選択してください。1〜10人目は <span class="shortcut">1〜9・0</span>、11〜13人目は <span class="shortcut">⇧1〜⇧3</span> です。</p>

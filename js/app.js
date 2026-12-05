@@ -12,6 +12,12 @@
   let rosterMode = 'first';
   let pendingRoster = null;
   let pendingMeeting = {type:'button',reporter:'',killOccurred:null,victims:[],victimsConfirmed:false,reportedVictim:'',repairs:[],activeRepairIndex:-1,repairDraft:[],bodyReports:[],activeBodyIndex:-1,bodyWitnessDraft:[],sheriffDraft:null,lastLocation:''};
+  let meetingStepBeforeHistory = 'meetingReporterStep';
+  let historyMeetingEditIndex = -1;
+  let historyMeetingReporterDraft = '';
+  let historyMeetingRepairs = [];
+  let historyMeetingActiveRepairIndex = -1;
+  let historyMeetingRepairDraft = [];
 
   if (!Object.hasOwn(state,'session')) {
     const hasProgress=game().turn>1 || game().path.length || game().timeline.length || game().sabotages.length || game().deaths.length;
@@ -131,6 +137,207 @@
       .filter(repair=>repair.repairers?.length)
       .map(repair=>`${normalizeSabotageType(repair.type)}：${repair.repairers.map(playerName).join('、')}`)
       .join(' ／ ');
+  }
+
+  function savedMeetings() {
+    return game().timeline.filter(item=>item.kind==='meeting');
+  }
+
+  function meetingHistoryCard(meeting) {
+    const timelineIndex=game().timeline.indexOf(meeting);
+    const victims=meetingVictimIds(meeting);
+    const repairs=meetingRepairText(meeting);
+    const alibis=meeting.alibis?.length
+      ? `<div class="tags">${meeting.alibis.map(alibi=>`<span class="tag">${esc(playerName(alibi.player))}：${esc(alibi.reason||'白根拠')}</span>`).join('')}</div>`
+      : '';
+    return `<article class="card meeting meeting-history-card"><div class="meeting-history-content"><h4><span class="meeting-history-type">${meeting.type==='button'?'緊急ボタン':'死体通報'}</span><span class="pill">T${meeting.turn}</span></h4><div class="detail"><b>起票：</b>${esc(playerName(meeting.reporter))}${victims.length?`<br><b>死体：</b>${esc(meetingBodiesText(meeting))}`:''}<br><b>視認：</b>${esc(meeting.witness||'—')}${repairs?`<br><b>妨害修理：</b>${esc(repairs)}`:''}<br><b>結果：</b>${esc(meeting.result||'—')}<br><b>メモ：</b>${esc(meeting.note||'—')}</div>${alibis}</div><button type="button" class="secondary small" data-meeting-history-edit="${timelineIndex}">編集</button></article>`;
+  }
+
+  function renderMeetingHistory() {
+    const meetings=savedMeetings();
+    $('#showMeetingHistory').textContent=`過去の会議（${meetings.length}）`;
+    $('#showMeetingHistory').disabled=meetings.length===0;
+    $('#meetingHistoryList').innerHTML=meetings.length
+      ? [...meetings].reverse().map(meetingHistoryCard).join('')
+      : '<p class="empty">保存済みの会議はありません。</p>';
+  }
+
+  function meetingHistoryReporterBlockReason(player) {
+    const meeting=game().timeline[historyMeetingEditIndex];
+    if (!meeting || meeting.type!=='button') return '';
+    const usedButtonPlayers=meetingButtonUserIds();
+    usedButtonPlayers.delete(meeting.reporter);
+    return usedButtonPlayers.has(player.id) ? 'すでに別の会議でボタンを使用しています' : '';
+  }
+
+  function meetingHistoryPersonButton(player,kind) {
+    const reporterBlocked=kind==='reporter' ? meetingHistoryReporterBlockReason(player) : '';
+    const repair=historyMeetingRepairs[historyMeetingActiveRepairIndex];
+    const repairerBlocked=kind==='repairer' && player.id===game().me;
+    const selected=kind==='reporter' ? player.id===historyMeetingReporterDraft : historyMeetingRepairDraft.includes(player.id);
+    const dataAttribute=kind==='reporter'?'data-meeting-history-reporter':'data-meeting-history-repairer';
+    const blockedReason=reporterBlocked || (repairerBlocked?'自分以外の修理者を選択してください':'');
+    return `<button type="button" class="meeting-person${selected?' selected':''}" ${dataAttribute}="${esc(player.id)}" aria-pressed="${selected}" ${blockedReason?'disabled aria-disabled="true"':''} ${blockedReason?`title="${esc(blockedReason)}"`:''}><span class="meeting-player-number">${player.meetingNumber}</span><span class="meeting-player-name">${esc(player.name)}${reporterBlocked?' <span class="meeting-button-used" aria-label="会議ボタン使用済み">🛎️</span>':''}</span><kbd class="meeting-key">${meetingShortcutLabel(player.meetingNumber)}</kbd></button>`;
+  }
+
+  function renderMeetingHistoryReporterSummary() {
+    $('#meetingHistoryReporterValue').textContent=historyMeetingReporterDraft ? playerName(historyMeetingReporterDraft) : '未選択';
+  }
+
+  function renderMeetingHistoryRepairRecords() {
+    if (!historyMeetingRepairs.length) {
+      $('#meetingHistoryRepairRecords').innerHTML='<p class="empty">この会議に紐づく妨害修理はありません。</p>';
+      return;
+    }
+    $('#meetingHistoryRepairRecords').innerHTML=historyMeetingRepairs.map((repair,index)=>{
+      const icon=repair.type==='停電'?'⚡️':'📡';
+      const repairers=repair.mode==='self' ? [game().me,...repair.selected] : repair.selected;
+      const result=repairers.length ? [...new Set(repairers)].map(playerName).join('、') : '未入力';
+      return `<div class="meeting-repair-record"><div><b>${icon} ${esc(repair.type)}：修理者</b><div class="repair-result${repair.confirmed?' recorded':''}">${esc(result)}</div></div><button type="button" class="secondary small" data-meeting-history-repair-index="${index}">${repair.confirmed?'変更':'入力'}</button></div>`;
+    }).join('');
+  }
+
+  function showMeetingHistoryEdit(index) {
+    const meeting=game().timeline[index];
+    if (!meeting || meeting.kind!=='meeting') return toast('会議記録が見つかりません');
+    historyMeetingEditIndex=index;
+    historyMeetingReporterDraft=meeting.reporter||'';
+    historyMeetingRepairs=(meeting.repairs||[]).map(repair=>{
+      const repairers=[...new Set(repair.repairers||[])];
+      const mode=repair.mode==='self' || repairers.includes(game().me) ? 'self' : 'other';
+      return {...repair,type:normalizeSabotageType(repair.type),mode,selected:mode==='self'?repairers.filter(id=>id!==game().me):repairers,confirmed:true};
+    });
+    historyMeetingActiveRepairIndex=-1;
+    historyMeetingRepairDraft=[];
+    $('#meetingHistoryEditTitle').textContent=`T${meeting.turn} ${meeting.type==='button'?'緊急ボタン':'死体通報'}を編集`;
+    $('#meetingHistoryEditSummary').textContent=`${meetingVictimIds(meeting).length?`死体：${meetingBodiesText(meeting)} ／ `:''}死亡者や発見場所などのゲーム状態は変更しません。`;
+    $('#meetingHistoryReporterLabel').textContent=meeting.type==='button'?'ボタン押下者':'死体通報者';
+    renderMeetingHistoryReporterSummary();
+    $('#meetingHistoryWitness').value=meeting.witness||'';
+    $('#meetingHistoryNote').value=meeting.note||'';
+    $('#meetingHistoryResult').value=meeting.result||'';
+    renderMeetingHistoryRepairRecords();
+    const selected=new Set((meeting.alibis||[]).map(alibi=>alibi.player));
+    $('#meetingHistoryAlibiPeople').innerHTML=activePlayers().map(player=>`<label><input type="checkbox" value="${esc(player.id)}" ${selected.has(player.id)?'checked':''}>${esc(player.name)}</label>`).join('');
+    $('#meetingHistoryAlibiReason').value=meeting.alibis?.find(alibi=>alibi.reason)?.reason||'';
+    showMeetingStep('meetingHistoryEditStep');
+  }
+
+  function closeMeetingHistoryEdit() {
+    historyMeetingEditIndex=-1;
+    historyMeetingReporterDraft='';
+    historyMeetingRepairs=[];
+    historyMeetingActiveRepairIndex=-1;
+    historyMeetingRepairDraft=[];
+    renderMeetingHistory();
+    showMeetingStep('meetingHistoryStep');
+  }
+
+  function showMeetingHistoryReporterStep() {
+    const meeting=game().timeline[historyMeetingEditIndex];
+    if (!meeting || meeting.kind!=='meeting') return toast('会議記録が見つかりません');
+    $('#meetingHistoryReporterTitle').textContent=`${meeting.type==='button'?'ボタン押下者':'死体通報者'}を変更`;
+    $('#meetingHistoryReporterList').innerHTML=activePlayers().slice(0,13).map(player=>meetingHistoryPersonButton(player,'reporter')).join('');
+    showMeetingStep('meetingHistoryReporterStep');
+  }
+
+  function selectMeetingHistoryReporter(id) {
+    const player=activePlayers().find(candidate=>candidate.id===id);
+    if (!player) return;
+    const blockReason=meetingHistoryReporterBlockReason(player);
+    if (blockReason) return toast(blockReason);
+    historyMeetingReporterDraft=id;
+    renderMeetingHistoryReporterSummary();
+    showMeetingStep('meetingHistoryEditStep');
+  }
+
+  function activeMeetingHistoryRepair() {
+    return historyMeetingRepairs[historyMeetingActiveRepairIndex] || null;
+  }
+
+  function renderMeetingHistoryRepairerList() {
+    const repair=activeMeetingHistoryRepair();
+    if (!repair) return;
+    const icon=repair.type==='停電'?'⚡️':'📡';
+    const question=repair.mode==='self'?'自分の他に誰が':'誰が';
+    $('#meetingHistoryRepairerTitle').textContent=`${icon} ${repair.type}を${question}直しましたか？`;
+    $('#meetingHistoryRepairerHelp').textContent=`参加者を押すか、表示されている番号キーで複数選択し、⌘Enterで確定してください。${repair.mode==='self'?'自分は修理者として記録済みです。':''}`;
+    $('#meetingHistoryRepairerList').innerHTML=activePlayers().slice(0,13).map(player=>meetingHistoryPersonButton(player,'repairer')).join('');
+    $('#meetingHistoryRepairerCount').textContent=`${historyMeetingRepairDraft.length}名を選択中`;
+  }
+
+  function showMeetingHistoryRepairerStep(index) {
+    const repair=historyMeetingRepairs[index];
+    if (!repair) return;
+    historyMeetingActiveRepairIndex=index;
+    historyMeetingRepairDraft=[...repair.selected];
+    renderMeetingHistoryRepairerList();
+    showMeetingStep('meetingHistoryRepairerStep');
+  }
+
+  function selectMeetingHistoryRepairer(id) {
+    const repair=activeMeetingHistoryRepair();
+    const player=activePlayers().find(candidate=>candidate.id===id);
+    if (!repair || !player) return;
+    if (player.id===game().me) return toast(repair.mode==='self'?'自分は修理者として記録済みです':'自分以外の修理者を選択してください');
+    const selectedIndex=historyMeetingRepairDraft.indexOf(player.id);
+    if (selectedIndex===-1) historyMeetingRepairDraft.push(player.id);
+    else historyMeetingRepairDraft.splice(selectedIndex,1);
+    renderMeetingHistoryRepairerList();
+  }
+
+  function closeMeetingHistoryRepairerStep() {
+    historyMeetingActiveRepairIndex=-1;
+    historyMeetingRepairDraft=[];
+    renderMeetingHistoryRepairRecords();
+    showMeetingStep('meetingHistoryEditStep');
+  }
+
+  function confirmMeetingHistoryRepairers() {
+    const repair=activeMeetingHistoryRepair();
+    if (!repair) return;
+    if (repair.mode==='other' && !historyMeetingRepairDraft.length) return toast('修理者を1名以上選択してください');
+    repair.selected=[...historyMeetingRepairDraft];
+    repair.confirmed=true;
+    closeMeetingHistoryRepairerStep();
+  }
+
+  function saveMeetingHistoryEdit() {
+    const meeting=game().timeline[historyMeetingEditIndex];
+    if (!meeting || meeting.kind!=='meeting') return toast('会議記録が見つかりません');
+    const previousReporter=meeting.reporter;
+    const reporter=historyMeetingReporterDraft;
+    if (!reporter) return toast(`${meeting.type==='button'?'ボタン押下者':'死体通報者'}を選択してください`);
+    if (meeting.type==='button' && game().timeline.some((item,index)=>index!==historyMeetingEditIndex && item.kind==='meeting' && item.type==='button' && item.reporter===reporter)) return toast(`${playerName(reporter)}はすでに会議ボタンを使用しています`);
+    const alibiReason=$('#meetingHistoryAlibiReason').value.trim();
+    const alibis=[...$('#meetingHistoryAlibiPeople').querySelectorAll(':checked')].map(element=>({player:element.value,reason:alibiReason}));
+    const repairs=historyMeetingRepairs.map(repair=>{
+      const repairers=repair.mode==='self' ? [...new Set([game().me,...repair.selected])] : [...repair.selected];
+      const {selected,...record}=repair;
+      return {...record,type:normalizeSabotageType(repair.type),mode:repair.mode,repairers,confirmed:true};
+    });
+    syncMeetingHistoryPathActor(meeting,previousReporter,reporter,historyMeetingEditIndex);
+    meeting.reporter=reporter;
+    if (meeting.type==='report' && meetingVictimIds(meeting).length) {
+      const reports=meetingBodyReports(meeting);
+      const matched=reports.some(body=>bodyReporterId(body)===previousReporter);
+      meeting.bodyReports=reports.map((body,index)=>bodyReporterId(body)===previousReporter || (!matched && index===0) ? {...body,reporter,unknown:false} : body);
+    }
+    meeting.witness=$('#meetingHistoryWitness').value.trim();
+    meeting.note=$('#meetingHistoryNote').value.trim();
+    meeting.result=$('#meetingHistoryResult').value.trim();
+    meeting.alibis=alibis;
+    meeting.repairs=repairs;
+    syncMeetingHistoryRepairs(meeting);
+    const bodiesByVictim=new Map(meetingBodyReports(meeting).map(body=>[body.victim,body]));
+    for (const death of game().deaths.filter(death=>death.turn===meeting.turn)) {
+      const body=bodiesByVictim.get(death.victim);
+      Object.assign(death,meeting,body||{}, {alibis:alibis.map(alibi=>({...alibi}))});
+    }
+    save('会議記録を更新しました');
+    render();
+    closeMeetingHistoryEdit();
+    toast(`T${meeting.turn} の会議記録を更新しました`);
   }
 
   function sabotageRepairerIds(sabotage) {
@@ -490,6 +697,21 @@
   }
 
   document.addEventListener('click', event => {
+    const meetingHistoryReporter = event.target.closest('[data-meeting-history-reporter]');
+    if (meetingHistoryReporter && !meetingHistoryReporter.disabled) {
+      selectMeetingHistoryReporter(meetingHistoryReporter.dataset.meetingHistoryReporter);
+      return;
+    }
+    const meetingHistoryRepairer = event.target.closest('[data-meeting-history-repairer]');
+    if (meetingHistoryRepairer && !meetingHistoryRepairer.disabled) {
+      selectMeetingHistoryRepairer(meetingHistoryRepairer.dataset.meetingHistoryRepairer);
+      return;
+    }
+    const meetingHistoryRepair = event.target.closest('[data-meeting-history-repair-index]');
+    if (meetingHistoryRepair) {
+      showMeetingHistoryRepairerStep(Number(meetingHistoryRepair.dataset.meetingHistoryRepairIndex));
+      return;
+    }
     const meetingReporter = event.target.closest('[data-meeting-reporter]');
     if (meetingReporter) {
       selectMeetingReporter(meetingReporter.dataset.meetingReporter);
@@ -624,6 +846,37 @@
     other:'📣 他者が死体を通報'
   };
 
+  function syncMeetingHistoryPathActor(meeting,previousReporter,reporter,timelineIndex) {
+    const wasSelf=previousReporter===game().me;
+    const isSelf=reporter===game().me;
+    if (wasSelf===isSelf) return;
+    const labels=meeting.type==='button'?meetingButtonLabels:bodyReportLabels;
+    const previousLabel=wasSelf?labels.self:labels.other;
+    const nextLabel=isSelf?labels.self:labels.other;
+    const turnEntry=game().timeline.slice(0,timelineIndex).reverse().find(item=>item.kind==='turn' && item.turn===meeting.turn && Array.isArray(item.path));
+    if (!turnEntry) return;
+    const pathIndex=turnEntry.path.lastIndexOf(previousLabel);
+    if (pathIndex>=0) turnEntry.path[pathIndex]=nextLabel;
+  }
+
+  function syncMeetingHistoryRepairs(meeting) {
+    const candidates=new Map();
+    for (const sabotage of game().sabotages) {
+      const type=normalizeSabotageType(sabotage.type);
+      if (sabotage.turn!==meeting.turn || sabotage.action==='occurred' || !['停電','コミュニケーション'].includes(type)) continue;
+      if (!candidates.has(type)) candidates.set(type,[]);
+      candidates.get(type).push(sabotage);
+    }
+    const positions=new Map();
+    for (const repair of meeting.repairs||[]) {
+      const type=normalizeSabotageType(repair.type);
+      const position=positions.get(type)||0;
+      const sabotage=candidates.get(type)?.[position];
+      positions.set(type,position+1);
+      if (sabotage) sabotage.repairers=[...new Set(repair.repairers||[])];
+    }
+  }
+
   function hasUsedOwnMeetingButton() {
     if (game().path.includes(meetingButtonLabels.self)) return true;
     return game().timeline.some(item =>
@@ -660,8 +913,19 @@
   }
 
   function showMeetingStep(id) {
-    ['meetingReporterStep','meetingKillStep','meetingVictimStep','meetingReportedBodyStep','meetingRepairerStep','meetingBodyFinderStep','meetingBodyPlaceStep','meetingBodyWitnessStep','meetingSheriffExecutorStep','meetingSheriffCounterStep','meetingSheriffCounterPlayerStep','meetingDetailsStep'].forEach(stepId=>$('#'+stepId).classList.toggle('hidden',stepId!==id));
+    ['meetingHistoryStep','meetingHistoryEditStep','meetingHistoryReporterStep','meetingHistoryRepairerStep','meetingReporterStep','meetingKillStep','meetingVictimStep','meetingReportedBodyStep','meetingRepairerStep','meetingBodyFinderStep','meetingBodyPlaceStep','meetingBodyWitnessStep','meetingSheriffExecutorStep','meetingSheriffCounterStep','meetingSheriffCounterPlayerStep','meetingDetailsStep'].forEach(stepId=>$('#'+stepId).classList.toggle('hidden',stepId!==id));
     $('#saveMeeting').classList.toggle('hidden',id!=='meetingDetailsStep');
+  }
+
+  function showMeetingHistory() {
+    const visibleStep=['meetingReporterStep','meetingKillStep','meetingVictimStep','meetingReportedBodyStep','meetingRepairerStep','meetingBodyFinderStep','meetingBodyPlaceStep','meetingBodyWitnessStep','meetingSheriffExecutorStep','meetingSheriffCounterStep','meetingSheriffCounterPlayerStep','meetingDetailsStep'].find(stepId=>!$('#'+stepId).classList.contains('hidden'));
+    if (visibleStep) meetingStepBeforeHistory=visibleStep;
+    renderMeetingHistory();
+    showMeetingStep('meetingHistoryStep');
+  }
+
+  function closeMeetingHistory() {
+    showMeetingStep(meetingStepBeforeHistory);
   }
 
   function showMeetingReporterStep() {
@@ -1012,6 +1276,7 @@
     commitTurn();
     pendingMeeting={type,reporter:'',killOccurred:type==='report'?true:null,victims:[],victimsConfirmed:false,reportedVictim:'',repairs,activeRepairIndex:-1,repairDraft:[],bodyReports:[],activeBodyIndex:-1,bodyWitnessDraft:[],sheriffDraft:null,lastLocation};
     fillMeeting();
+    renderMeetingHistory();
     $('#meetingTypeLabel').textContent=type==='button'?'ボタン':'死体通報';
     updateMeetingTypeFields();
     $('#meetingDialog').showModal();
@@ -1030,6 +1295,8 @@
     const meetingDialogOpen=$('#meetingDialog').open;
     if (meetingDialogOpen && state.shortcutsEnabled) {
       const choosingKill=!$('#meetingKillStep').classList.contains('hidden');
+      const choosingHistoryReporter=!$('#meetingHistoryReporterStep').classList.contains('hidden');
+      const choosingHistoryRepairer=!$('#meetingHistoryRepairerStep').classList.contains('hidden');
       const choosingReporter=!$('#meetingReporterStep').classList.contains('hidden');
       const choosingVictim=!$('#meetingVictimStep').classList.contains('hidden');
       const choosingReportedBody=!$('#meetingReportedBodyStep').classList.contains('hidden');
@@ -1058,6 +1325,11 @@
         event.preventDefault();
         return;
       }
+      if (choosingHistoryRepairer && event.metaKey && event.key==='Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+        confirmMeetingHistoryRepairers();
+        event.preventDefault();
+        return;
+      }
       if (choosingBodyWitness && event.metaKey && event.key==='Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey) {
         confirmMeetingBodyWitnesses();
         event.preventDefault();
@@ -1073,11 +1345,16 @@
         event.preventDefault();
         return;
       }
-      if (choosingReporter || choosingVictim || choosingReportedBody || choosingRepairer || choosingBodyFinder || choosingBodyWitness || choosingSheriffExecutor || choosingSheriffCounterPlayer) {
+      if (choosingHistoryReporter || choosingHistoryRepairer || choosingReporter || choosingVictim || choosingReportedBody || choosingRepairer || choosingBodyFinder || choosingBodyWitness || choosingSheriffExecutor || choosingSheriffCounterPlayer) {
         const number=meetingNumberFromShortcut(event);
         const player=activePlayers().find(candidate=>candidate.meetingNumber===number);
         if (player) {
-          if (choosingReporter) {
+          if (choosingHistoryReporter) {
+            const blockReason=meetingHistoryReporterBlockReason(player);
+            if (blockReason) toast(blockReason);
+            else selectMeetingHistoryReporter(player.id);
+          } else if (choosingHistoryRepairer) selectMeetingHistoryRepairer(player.id);
+          else if (choosingReporter) {
             const blockReason=meetingReporterBlockReason(player);
             if (blockReason) toast(blockReason);
             else selectMeetingReporter(player.id);
@@ -1176,6 +1453,18 @@
     toast(fixer===game().me?'修理を経路に追加しました':'修理を記録しました');
   };
   $('#changeMeetingReporter').onclick = showMeetingReporterStep;
+  $('#showMeetingHistory').onclick = showMeetingHistory;
+  $('#closeMeetingHistory').onclick = closeMeetingHistory;
+  $('#changeMeetingHistoryReporter').onclick = showMeetingHistoryReporterStep;
+  $('#cancelMeetingHistoryReporter').onclick = () => showMeetingStep('meetingHistoryEditStep');
+  $('#confirmMeetingHistoryRepairers').onclick = confirmMeetingHistoryRepairers;
+  $('#cancelMeetingHistoryRepairers').onclick = closeMeetingHistoryRepairerStep;
+  $('#cancelMeetingHistoryEdit').onclick = closeMeetingHistoryEdit;
+  $('#saveMeetingHistoryEdit').onclick = saveMeetingHistoryEdit;
+  $('#meetingHistoryList').addEventListener('click',event=>{
+    const edit=event.target.closest('[data-meeting-history-edit]');
+    if (edit) showMeetingHistoryEdit(Number(edit.dataset.meetingHistoryEdit));
+  });
   $('#changeMeetingVictim').onclick = showMeetingVictimStep;
   $('#confirmMeetingVictims').onclick = confirmMeetingVictims;
   $('#cancelMeetingReportedBody').onclick = closeMeetingReportedBodyStep;
